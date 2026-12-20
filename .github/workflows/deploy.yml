@@ -48,7 +48,7 @@ jobs:
           script: |
             set -e
 
-            cd /var/www/vaishavi-beauty-services-backend
+            cd /var/www/ananya-taxfiler-backend
 
             git pull --ff-only origin main
 
