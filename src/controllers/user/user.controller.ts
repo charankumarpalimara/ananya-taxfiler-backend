@@ -2,11 +2,11 @@ import { Request, Response } from 'express';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import { UserModel } from '../../models/user.model.js';
+import { RegistrationModel } from '../../models/registration.model.js';
 import { SubmissionModel } from '../../models/submission.model.js';
 import { ReferralModel } from '../../models/referral.model.js';
 import { ApiResponse } from '../../utils/apiResponse.js';
-
-const JWT_SECRET = process.env.JWT_SECRET || 'taxfiler_super_secret_jwt_key_2026';
+import { ENVIRONMENT } from '../../config/environment.js';
 
 export const generateReferralCode = (): string => {
   const year = new Date().getFullYear();
@@ -64,17 +64,45 @@ export const register = async (req: Request, res: Response): Promise<void> => {
       }
     }
 
+    // Sync to RegistrationModel for Admin Portal directory visibility
+    try {
+      await RegistrationModel.findOneAndUpdate(
+        { email: email.toLowerCase() },
+        {
+          $setOnInsert: {
+            id: newUser.id || `reg_${Date.now()}`,
+            firstName: newUser.firstName,
+            lastName: newUser.lastName,
+            fullName: newUser.fullName,
+            email: newUser.email,
+            password: hashedPassword,
+            phone: newUser.phone,
+            portalStatus: 'Active',
+            accountType: newUser.accountType || 'Individual Tax Filer',
+            createdAt: new Date().toISOString(),
+            lastLogin: new Date().toISOString(),
+          },
+        },
+        { upsert: true, new: true }
+      );
+    } catch {
+      // Non-fatal sync
+    }
+
     const token = jwt.sign(
       { id: newUser._id, email: newUser.email, role: newUser.role, fullName: newUser.fullName },
-      JWT_SECRET,
-      { expiresIn: '7d' }
+      ENVIRONMENT.JWT_SECRET,
+      { expiresIn: ENVIRONMENT.JWT_EXPIRES_IN as any }
     );
+
+    const userObj = newUser.toObject();
+    delete (userObj as any).password;
 
     ApiResponse.success(
       res,
       {
         token,
-        user: newUser,
+        user: userObj,
       },
       'User registered successfully',
       201
@@ -110,15 +138,18 @@ export const login = async (req: Request, res: Response): Promise<void> => {
 
     const token = jwt.sign(
       { id: user._id, email: user.email, role: user.role, fullName: user.fullName },
-      JWT_SECRET,
-      { expiresIn: '7d' }
+      ENVIRONMENT.JWT_SECRET,
+      { expiresIn: ENVIRONMENT.JWT_EXPIRES_IN as any }
     );
+
+    const userObj = user.toObject();
+    delete (userObj as any).password;
 
     ApiResponse.success(
       res,
       {
         token,
-        user,
+        user: userObj,
       },
       'Login successful'
     );

@@ -107,21 +107,24 @@ export class AuthService {
     const storedPassword = userDoc.password || '';
 
     if (!storedPassword) {
-      // Legacy document before password field was added, set password
-      userDoc.password = password;
-      await userDoc.save();
-    } else {
-      let isMatch = false;
-      if (storedPassword.startsWith('$2a$') || storedPassword.startsWith('$2b$')) {
-        isMatch = await bcrypt.compare(password, storedPassword);
-      } else {
-        isMatch = password === storedPassword;
-      }
+      Logger.warn(`User login failed: No password set for ${cleanEmail}`);
+      throw new UnauthorizedError('Invalid user email or password');
+    }
 
-      if (!isMatch) {
-        Logger.warn(`User login failed: Password mismatch for ${cleanEmail}`);
-        throw new UnauthorizedError('Invalid user email or password');
+    let isMatch = false;
+    if (storedPassword.startsWith('$2a$') || storedPassword.startsWith('$2b$')) {
+      isMatch = await bcrypt.compare(password, storedPassword);
+    } else {
+      isMatch = password === storedPassword;
+      if (isMatch) {
+        // Upgrade legacy plaintext password to bcrypt hash
+        userDoc.password = await bcrypt.hash(password, 10);
       }
+    }
+
+    if (!isMatch) {
+      Logger.warn(`User login failed: Password mismatch for ${cleanEmail}`);
+      throw new UnauthorizedError('Invalid user email or password');
     }
 
     userDoc.lastLogin = new Date().toISOString();

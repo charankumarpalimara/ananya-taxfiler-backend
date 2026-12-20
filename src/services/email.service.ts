@@ -7,17 +7,32 @@ export class EmailService {
   private static transporter = nodemailer.createTransport({
     host: ENVIRONMENT.SMTP_HOST,
     port: ENVIRONMENT.SMTP_PORT,
-    secure: ENVIRONMENT.SMTP_PORT === 465,
+    secure: ENVIRONMENT.SMTP_SECURE,
     auth: ENVIRONMENT.SMTP_USER && ENVIRONMENT.SMTP_PASS ? {
       user: ENVIRONMENT.SMTP_USER,
       pass: ENVIRONMENT.SMTP_PASS,
     } : undefined,
   });
 
+  public static async verifyConnection(): Promise<boolean> {
+    if (!ENVIRONMENT.SMTP_USER || !ENVIRONMENT.SMTP_PASS) {
+      Logger.info('ℹ️ Zoho Mail / SMTP credentials not fully configured in server/.env (SMTP_USER or SMTP_PASS missing). Email alerts will log to console.');
+      return false;
+    }
+    try {
+      await EmailService.transporter.verify();
+      Logger.info(`✅ [Zoho Mail / SMTP] Successfully connected to ${ENVIRONMENT.SMTP_HOST}:${ENVIRONMENT.SMTP_PORT} as ${ENVIRONMENT.SMTP_USER}`);
+      return true;
+    } catch (error) {
+      Logger.error(`❌ [Zoho Mail / SMTP] Connection failed for ${ENVIRONMENT.SMTP_HOST}:`, error);
+      return false;
+    }
+  }
+
   public static async sendSubmissionNotification(submission: Submission): Promise<void> {
     try {
       if (!ENVIRONMENT.SMTP_USER || !ENVIRONMENT.SMTP_PASS) {
-        Logger.info(`📧 [EMAIL NOTIFICATION LOG] New Submission Received for ${submission.clientName} (${submission.email}). (Set SMTP_USER & SMTP_PASS in server/.env to enable live email delivery via SMTP)`);
+        Logger.info(`📧 [EMAIL NOTIFICATION LOG] New Submission Received for ${submission.clientName} (${submission.email}). (Configure Zoho SMTP in server/.env to enable live dispatch)`);
         return;
       }
 

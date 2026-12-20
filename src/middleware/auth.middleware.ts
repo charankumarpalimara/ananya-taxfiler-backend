@@ -1,8 +1,7 @@
 import { Request, Response, NextFunction } from 'express';
 import jwt from 'jsonwebtoken';
 import { ApiResponse } from '../utils/apiResponse.js';
-
-const JWT_SECRET = process.env.JWT_SECRET || 'taxfiler_super_secret_jwt_key_2026';
+import { ENVIRONMENT } from '../config/environment.js';
 
 export interface UserAuthPayload {
   id?: string;
@@ -26,7 +25,7 @@ export const authenticateToken = (req: AuthenticatedRequest, res: Response, next
   }
 
   try {
-    const decoded = jwt.verify(token, JWT_SECRET) as UserAuthPayload;
+    const decoded = jwt.verify(token, ENVIRONMENT.JWT_SECRET) as UserAuthPayload;
     req.user = decoded;
     next();
   } catch (error) {
