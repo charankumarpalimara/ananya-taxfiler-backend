@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { AdminController } from '../controllers/admin/admin.controller.js';
+import { getAdminDashboard } from '../controllers/dashboard.controller.js';
 import {
   getStaffMembers,
   createStaffMember,
@@ -22,12 +23,21 @@ import {
   updateTaxFiling,
   deleteTaxFiling,
 } from '../controllers/taxFiling.controller.js';
+import {
+  getServices,
+  createService,
+  updateService,
+  deleteService,
+} from '../controllers/service.controller.js';
 import { protectAdmin } from '../middleware/auth.middleware.js';
 
 const router = Router();
 
 // All admin routes require a valid active admin JWT (follows irsTaxbackend-main pattern)
 router.use(protectAdmin);
+
+// Consolidated Executive Dashboard Route
+router.get('/dashboard', getAdminDashboard);
 
 // User / Client Management Routes
 router.get('/users', AdminController.getUsers);
@@ -54,5 +64,9 @@ router.patch('/referrals/:id/status', updateReferralStatus);
 // Tax Preparation & Filing Routes
 router.route('/tax-filings').get(getTaxFilings).post(createTaxFiling);
 router.route('/tax-filings/:id').patch(updateTaxFiling).delete(deleteTaxFiling);
+
+// Services Catalog Routes
+router.route('/services').get(getServices).post(createService);
+router.route('/services/:id').patch(updateService).delete(deleteService);
 
 export default router;
