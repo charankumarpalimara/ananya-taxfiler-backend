@@ -4,6 +4,7 @@ import registrationsRoutes from './registrations.routes.js';
 import authRoutes from './auth.routes.js';
 import userRoutes from './user.routes.js';
 import adminRoutes from './admin.routes.js';
+import crmRoutes from './crm.routes.js';
 
 const router = Router();
 
@@ -20,6 +21,8 @@ router.use('/user', userRoutes);
 router.use('/auth', authRoutes);
 router.use('/submissions', submissionsRoutes);
 router.use('/registrations', registrationsRoutes);
+router.use('/admin/telecrm', crmRoutes);
+router.use('/telecrm', crmRoutes);
 router.use('/admin', adminRoutes);
 
 export default router;

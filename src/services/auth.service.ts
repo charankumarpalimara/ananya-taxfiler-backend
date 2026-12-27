@@ -1,6 +1,7 @@
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import { AdminUserModel, IAdminUserDocument } from '../models/admin.model.js';
+import { RoleModel } from '../models/role.model.js';
 import { RegistrationModel } from '../models/registration.model.js';
 import { UserModel } from '../models/user.model.js';
 import { ENVIRONMENT } from '../config/environment.js';
@@ -12,6 +13,7 @@ export interface AdminAuthPayload {
   adminId: string;
   email: string;
   role: string;
+  type?: 'admin' | 'client';
 }
 
 export class AuthService {
@@ -33,6 +35,8 @@ export class AuthService {
           passwordHash,
           name: 'Super Admin',
           role: 'superadmin',
+          isActive: true,
+          isMainAdmin: true,
           createdAt: new Date().toISOString(),
           lastLogin: 'Pending initial login',
         });
@@ -58,6 +62,10 @@ export class AuthService {
       throw new UnauthorizedError('Invalid admin email or password');
     }
 
+    if (admin.isActive === false) {
+      throw new UnauthorizedError('This staff account is deactivated. Contact your administrator.');
+    }
+
     const isMatch = await bcrypt.compare(password, admin.passwordHash);
     if (!isMatch) {
       throw new UnauthorizedError('Invalid admin email or password');
@@ -67,18 +75,30 @@ export class AuthService {
     admin.lastLogin = new Date().toISOString();
     await admin.save();
 
+    let resolvedPermissions = admin.permissions;
+    if (admin.roleId) {
+      const roleDoc = await RoleModel.findOne({ id: admin.roleId });
+      if (roleDoc) {
+        resolvedPermissions = roleDoc.permissions;
+      }
+    }
+
     const payload: AdminAuthPayload = {
       id: admin.id,
       adminId: admin.id,
       email: admin.email,
       role: admin.role,
+      type: 'admin',
     };
 
     const token = jwt.sign(payload, ENVIRONMENT.JWT_SECRET, {
       expiresIn: ENVIRONMENT.JWT_EXPIRES_IN as any,
     });
 
-    const userObj = admin.toObject();
+    const userObj: any = admin.toObject();
+    if (resolvedPermissions) {
+      userObj.permissions = resolvedPermissions;
+    }
 
     return {
       token,
@@ -135,6 +155,7 @@ export class AuthService {
       id: userDoc.id,
       email: userDoc.email,
       role: userDoc.role || 'client',
+      type: 'client',
     };
 
     const token = jwt.sign(payload, ENVIRONMENT.JWT_SECRET, {
