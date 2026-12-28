@@ -171,6 +171,92 @@ export const createSheetWithLeads = asyncHandler(
   }
 );
 
+// POST /api/admin/telecrm/sheets/:id/chunk
+export const appendSheetChunk = asyncHandler(
+  async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+    const { id } = req.params;
+    const rawLeads: any[] = Array.isArray(req.body?.leads) ? req.body.leads : [];
+
+    const sheet = await CallSheetModel.findOne({ id });
+    if (!sheet) {
+      ApiResponse.error(res, 'Sheet not found', 404);
+      return;
+    }
+
+    if (rawLeads.length === 0) {
+      ApiResponse.success(res, { added: 0, duplicates: 0 }, 'No rows in chunk');
+      return;
+    }
+
+    const existingPhones = await CallLeadModel.find({ sheetId: id }).select('phone').lean();
+    const seenPhones = new Set<string>(
+      existingPhones.map((l: any) => normalizePhone(String(l.phone || '')))
+    );
+
+    const uniqueRows: any[] = [];
+    let duplicateRows = 0;
+
+    for (const row of rawLeads) {
+      const phone = String(row.phone || row.mobile || row.Phone || row.Mobile || '').trim();
+      const normalized = normalizePhone(phone);
+      if (!normalized || normalized.length < 7) continue;
+
+      if (seenPhones.has(normalized)) {
+        duplicateRows++;
+        continue;
+      }
+      seenPhones.add(normalized);
+      uniqueRows.push({
+        name: String(row.name || row.fullName || row.Name || 'Unknown Lead').trim(),
+        phone,
+        email: String(row.email || row.Email || '').trim(),
+        location: String(row.location || row.city || row.state || row.Location || '').trim(),
+      });
+    }
+
+    const now = new Date().toISOString();
+    if (uniqueRows.length > 0) {
+      const baseTs = Date.now();
+      const docs = uniqueRows.map((row, idx) => ({
+        id: `lead_${baseTs}_${Math.random().toString(36).slice(2, 6)}_${idx}`,
+        sheetId: sheet.id,
+        sheetName: sheet.name,
+        name: row.name,
+        phone: row.phone,
+        email: row.email,
+        location: row.location,
+        assignedTo: null,
+        assignedToName: '',
+        assignedAt: null,
+        status: 'Not Called',
+        followUpDate: null,
+        note: '',
+        callDurationSec: 0,
+        lastCalledAt: null,
+        createdAt: now,
+        updatedAt: now,
+      }));
+      await CallLeadModel.insertMany(docs);
+    }
+
+    sheet.totalRows = (sheet.totalRows || 0) + rawLeads.length;
+    sheet.duplicateRows = (sheet.duplicateRows || 0) + duplicateRows;
+    sheet.usableLeads = (sheet.usableLeads || 0) + uniqueRows.length;
+    sheet.updatedAt = now;
+    await sheet.save();
+
+    ApiResponse.success(
+      res,
+      {
+        added: uniqueRows.length,
+        duplicates: duplicateRows,
+        totalUsable: sheet.usableLeads,
+      },
+      `Added ${uniqueRows.length} unique leads`
+    );
+  }
+);
+
 // GET /api/admin/telecrm/sheets/:id
 export const getSheetDetails = asyncHandler(
   async (req: AuthenticatedRequest, res: Response): Promise<void> => {

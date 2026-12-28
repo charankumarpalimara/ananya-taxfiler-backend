@@ -3,6 +3,7 @@ import {
   getCallStats,
   getSheets,
   createSheetWithLeads,
+  appendSheetChunk,
   getSheetDetails,
   deleteSheet,
   splitLeadsToStaff,
@@ -31,6 +32,7 @@ router.get('/stats', getCallStats);
 
 // Sheets & Lead Pool
 router.route('/sheets').get(getSheets).post(createSheetWithLeads);
+router.post('/sheets/:id/chunk', appendSheetChunk);
 router.route('/sheets/:id').get(getSheetDetails).delete(deleteSheet);
 router.post('/split', splitLeadsToStaff);
 router.post('/retrieve', retrieveLeadsFromStaff);
