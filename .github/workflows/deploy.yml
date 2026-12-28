@@ -58,7 +58,7 @@ jobs:
 
             npm prune --omit=dev
 
-            pm2 reload 0 --update-env
+            pm2 reload 1 --update-env
 
             pm2 save
 
