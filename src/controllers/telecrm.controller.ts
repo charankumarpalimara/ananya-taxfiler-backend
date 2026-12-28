@@ -171,6 +171,171 @@ export const createSheetWithLeads = asyncHandler(
   }
 );
 
+function splitCsvLine(line: string): string[] {
+  const result: string[] = [];
+  let current = '';
+  let inQuotes = false;
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (ch === '"') {
+      if (inQuotes && line[i + 1] === '"') {
+        current += '"';
+        i++;
+      } else {
+        inQuotes = !inQuotes;
+      }
+    } else if (ch === ',' && !inQuotes) {
+      result.push(current.trim());
+      current = '';
+    } else {
+      current += ch;
+    }
+  }
+  result.push(current.trim());
+  return result;
+}
+
+function parseCsvTextToLeads(
+  raw: string
+): Array<{ name: string; phone: string; email: string; location: string }> {
+  const lines = raw
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean);
+  if (lines.length === 0) return [];
+
+  const first = splitCsvLine(lines[0]).map((h) => h.toLowerCase());
+  const hasHeader = first.some((h) =>
+    ['name', 'fullname', 'phone', 'mobile', 'email', 'location', 'city', 'state'].some((k) =>
+      h.includes(k)
+    )
+  );
+
+  const startIdx = hasHeader ? 1 : 0;
+  const nameIdx = hasHeader ? first.findIndex((h) => h.includes('name')) : 0;
+  const phoneIdx = hasHeader
+    ? first.findIndex((h) => h.includes('phone') || h.includes('mobile') || h.includes('tel'))
+    : 1;
+  const emailIdx = hasHeader ? first.findIndex((h) => h.includes('email')) : 2;
+  const locIdx = hasHeader
+    ? first.findIndex((h) => h.includes('loc') || h.includes('city') || h.includes('state'))
+    : 3;
+
+  const out: Array<{ name: string; phone: string; email: string; location: string }> = [];
+  for (let i = startIdx; i < lines.length; i++) {
+    const cols = splitCsvLine(lines[i]);
+    const phone = cols[phoneIdx >= 0 ? phoneIdx : 1] || '';
+    if (!phone) continue;
+    out.push({
+      name: cols[nameIdx >= 0 ? nameIdx : 0] || 'Unknown Lead',
+      phone,
+      email: emailIdx >= 0 ? cols[emailIdx] || '' : '',
+      location: locIdx >= 0 ? cols[locIdx] || '' : '',
+    });
+  }
+  return out;
+}
+
+// POST /api/admin/telecrm/sheets/upload  (direct multipart CSV file upload — extracted server-side)
+export const uploadSheetFile = asyncHandler(
+  async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+    const name = String(req.body?.name || '').trim();
+    const file = (req as any).file as Express.Multer.File | undefined;
+    const rawCsv = file ? file.buffer.toString('utf8') : String(req.body?.csvText || '');
+
+    if (!name) {
+      ApiResponse.error(res, 'Sheet name is required', 400);
+      return;
+    }
+
+    if (!rawCsv.trim()) {
+      ApiResponse.error(res, 'Please upload a CSV file or provide CSV rows', 400);
+      return;
+    }
+
+    const rawLeads = parseCsvTextToLeads(rawCsv);
+    if (rawLeads.length === 0) {
+      ApiResponse.error(res, 'No valid leads found in the uploaded sheet', 400);
+      return;
+    }
+
+    const seenPhones = new Set<string>();
+    const uniqueRows: Array<{ name: string; phone: string; email: string; location: string }> = [];
+    let duplicateRows = 0;
+
+    for (const row of rawLeads) {
+      const normalized = normalizePhone(row.phone);
+      if (!normalized || normalized.length < 7) continue;
+      if (seenPhones.has(normalized)) {
+        duplicateRows++;
+        continue;
+      }
+      seenPhones.add(normalized);
+      uniqueRows.push(row);
+    }
+
+    if (uniqueRows.length === 0) {
+      ApiResponse.error(res, 'No leads with valid phone numbers found in the sheet', 400);
+      return;
+    }
+
+    const now = new Date().toISOString();
+    const sheetId = `sheet_${Date.now()}`;
+
+    const sheet = await CallSheetModel.create({
+      id: sheetId,
+      name,
+      fileName: file?.originalname || String(req.body?.fileName || '').trim(),
+      totalRows: rawLeads.length,
+      duplicateRows,
+      usableLeads: uniqueRows.length,
+      status: 'Active',
+      uploadedBy: req.admin?.id || '',
+      uploadedByName: req.admin?.name || 'Admin',
+      createdAt: now,
+      updatedAt: now,
+    });
+
+    // Batch insert 1000 leads per write to keep MongoDB memory smooth
+    const BATCH_SIZE = 1000;
+    const baseTs = Date.now();
+    for (let i = 0; i < uniqueRows.length; i += BATCH_SIZE) {
+      const batch = uniqueRows.slice(i, i + BATCH_SIZE).map((row, idx) => ({
+        id: `lead_${baseTs}_${i + idx}`,
+        sheetId,
+        sheetName: name,
+        name: row.name,
+        phone: row.phone,
+        email: row.email,
+        location: row.location,
+        assignedTo: null,
+        assignedToName: '',
+        assignedAt: null,
+        status: 'Not Called',
+        followUpDate: null,
+        note: '',
+        callDurationSec: 0,
+        lastCalledAt: null,
+        createdAt: now,
+        updatedAt: now,
+      }));
+      await CallLeadModel.insertMany(batch, { ordered: false });
+    }
+
+    ApiResponse.success(
+      res,
+      {
+        ...sheet.toJSON(),
+        assignedCount: 0,
+        remainingPool: uniqueRows.length,
+        completedCount: 0,
+      },
+      `Sheet extracted and saved with ${uniqueRows.length} unique leads`,
+      201
+    );
+  }
+);
+
 // POST /api/admin/telecrm/sheets/:id/chunk
 export const appendSheetChunk = asyncHandler(
   async (req: AuthenticatedRequest, res: Response): Promise<void> => {
