@@ -11,7 +11,7 @@ const router = Router();
 router.get('/health', (_req, res) => {
   res.json({
     status: 'success',
-    message: 'Taxfiler API backend is operational',
+    message: 'Ananya Tax Co API backend is operational',
     timestamp: new Date().toISOString(),
   });
 });

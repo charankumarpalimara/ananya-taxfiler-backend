@@ -43,7 +43,7 @@ app.use('/uploads', express.static(uploadDir));
 
 // Health check endpoint
 app.get('/health', (_req: Request, res: Response) => {
-  res.status(200).json({ status: 'ok', message: 'Taxfiler Express API Server Operational' });
+  res.status(200).json({ status: 'ok', message: 'Ananya Tax Co Express API Server Operational' });
 });
 
 // API Routes

@@ -42,7 +42,7 @@ export class EmailService {
 
       const htmlContent = `
         <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; border: 1px solid #e0e0e0; border-radius: 8px; padding: 20px; background-color: #ffffff;">
-          <h2 style="color: #1455B8; border-bottom: 2px solid #1455B8; padding-bottom: 10px;">New Client Form Submission</h2>
+          <h2 style="color: #123262; border-bottom: 2px solid #D48316; padding-bottom: 10px;">New Client Form Submission</h2>
           <p><strong>A new inquiry/booking has been submitted via the website:</strong></p>
           
           <table style="width: 100%; border-collapse: collapse; margin-top: 15px;">
@@ -58,15 +58,15 @@ export class EmailService {
           </table>
 
           <p style="margin-top: 20px; font-size: 12px; color: #777777;">
-            Sent automatically by Taxfiler Backend Server • MongoDB Atlas Sync Active
+            Sent automatically by Ananya Tax Co Backend Server
           </p>
         </div>
       `;
 
       await EmailService.transporter.sendMail({
-        from: `"NexGen Accounting System" <${ENVIRONMENT.SMTP_USER}>`,
+        from: `"Ananya Tax Co" <${ENVIRONMENT.SMTP_USER}>`,
         to: ENVIRONMENT.NOTIFICATION_EMAIL,
-        subject: `🚨 New NEXGEN Inquiry: ${submission.clientName}`,
+        subject: `New Ananya Tax Co Inquiry: ${submission.clientName}`,
         html: htmlContent,
       });
 
@@ -85,7 +85,7 @@ export class EmailService {
 
       const htmlContent = `
         <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; border: 1px solid #e0e0e0; border-radius: 8px; padding: 20px; background-color: #ffffff;">
-          <h2 style="color: #5CA300; border-bottom: 2px solid #5CA300; padding-bottom: 10px;">New Client Portal Registration</h2>
+          <h2 style="color: #123262; border-bottom: 2px solid #D48316; padding-bottom: 10px;">New Client Portal Registration</h2>
           <p><strong>A new user has registered for the client portal:</strong></p>
           
           <table style="width: 100%; border-collapse: collapse; margin-top: 15px;">
@@ -97,15 +97,15 @@ export class EmailService {
           </table>
 
           <p style="margin-top: 20px; font-size: 12px; color: #777777;">
-            Sent automatically by Taxfiler Backend Server • MongoDB Atlas Sync Active
+            Sent automatically by Ananya Tax Co Backend Server
           </p>
         </div>
       `;
 
       await EmailService.transporter.sendMail({
-        from: `"NexGen Accounting System" <${ENVIRONMENT.SMTP_USER}>`,
+        from: `"Ananya Tax Co" <${ENVIRONMENT.SMTP_USER}>`,
         to: ENVIRONMENT.NOTIFICATION_EMAIL,
-        subject: `👤 New Client Portal Signup: ${registration.fullName}`,
+        subject: `New Client Portal Signup: ${registration.fullName}`,
         html: htmlContent,
       });
 
