@@ -25,7 +25,7 @@ try {
 export const ENVIRONMENT = {
   PORT: process.env.PORT || 5002,
   NODE_ENV: process.env.NODE_ENV || 'development',
-  MONGODB_URI: process.env.MONGODB_URI || 'mongodb://13.140.254.208:27017/ananya-taxco',
+  MONGODB_URI: process.env.MONGODB_URI || 'mongodb://localhost:27017/ananya-taxco',
   JWT_SECRET: process.env.JWT_SECRET || 'taxfiler_super_secret_jwt_key_2026',
   JWT_EXPIRES_IN: process.env.JWT_EXPIRES_IN || '7d',
   NOTIFICATION_EMAIL: process.env.NOTIFICATION_EMAIL || 'info@ananyataxco.com',
