@@ -29,6 +29,10 @@ import {
   updateService,
   deleteService,
 } from '../controllers/service.controller.js';
+import {
+  getAllSupportTickets,
+  updateSupportTicket,
+} from '../controllers/support.controller.js';
 import { protectAdmin } from '../middleware/auth.middleware.js';
 
 const router = Router();
@@ -68,5 +72,9 @@ router.route('/tax-filings/:id').patch(updateTaxFiling).delete(deleteTaxFiling);
 // Services Catalog Routes
 router.route('/services').get(getServices).post(createService);
 router.route('/services/:id').patch(updateService).delete(deleteService);
+
+// Support Tickets Management Routes (linked to client portal)
+router.get('/support', getAllSupportTickets);
+router.patch('/support/:id', updateSupportTicket);
 
 export default router;

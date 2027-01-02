@@ -5,7 +5,11 @@ import { ApiResponse } from '../../utils/apiResponse.js';
 
 export const uploadDocument = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
-    const userId = req.user?.adminId;
+    const userId = req.user?.id;
+    if (!userId) {
+      ApiResponse.error(res, 'Unauthorized: user ID missing from token', 401);
+      return;
+    }
     const { documentType, person } = req.body;
 
     if (!req.file && !req.body.fileUrl) {

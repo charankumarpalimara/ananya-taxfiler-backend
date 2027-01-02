@@ -9,13 +9,9 @@ import * as taxpayerController from '../controllers/user/taxpayer.controller.js'
 import * as documentController from '../controllers/user/document.controller.js';
 import * as scheduleController from '../controllers/user/schedule.controller.js';
 import * as referralController from '../controllers/user/referral.controller.js';
+import * as dashboardController from '../controllers/user/dashboard.controller.js';
 
-import os from 'os';
-
-const isVercel = Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME);
-const uploadDir = isVercel
-  ? path.join(os.tmpdir(), 'uploads')
-  : path.join(process.cwd(), 'uploads');
+const uploadDir = path.join(process.cwd(), 'uploads');
 
 try {
   if (!fs.existsSync(uploadDir)) {
@@ -85,5 +81,11 @@ router.post('/schedule/request', authenticateToken as any, scheduleController.re
 // Referral Program Routes
 router.post('/referral/create', authenticateToken as any, referralController.createReferral as any);
 router.get('/referral/list', authenticateToken as any, referralController.listReferrals as any);
+
+// Consolidated Client Dashboard, Tax Filings & Support Routes
+router.get('/dashboard', authenticateToken as any, dashboardController.getUserDashboard as any);
+router.get('/tax-filings', authenticateToken as any, dashboardController.getMyTaxFilings as any);
+router.get('/support/list', authenticateToken as any, dashboardController.listMySupportTickets as any);
+router.post('/support/create', authenticateToken as any, dashboardController.createSupportTicket as any);
 
 export default router;

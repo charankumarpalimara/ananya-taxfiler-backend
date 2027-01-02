@@ -1,12 +1,11 @@
 import express, { Express, Request, Response } from 'express';
 import cors from 'cors';
 import path from 'path';
+import fs from 'fs';
 import routes from './routes/index.js';
 import userRoutes from './routes/user.routes.js';
 import { requestLogger } from './middleware/requestLogger.js';
 import { errorHandler } from './middleware/errorHandler.js';
-
-import os from 'os';
 
 const app: Express = express();
 
@@ -34,10 +33,10 @@ app.use(express.urlencoded({ extended: true, limit: '100mb' }));
 app.use(requestLogger);
 
 // Serve uploads directory
-const isVercel = Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME);
-const uploadDir = isVercel
-  ? path.join(os.tmpdir(), 'uploads')
-  : path.join(process.cwd(), 'uploads');
+const uploadDir = path.join(process.cwd(), 'uploads');
+if (!fs.existsSync(uploadDir)) {
+  fs.mkdirSync(uploadDir, { recursive: true });
+}
 
 app.use('/uploads', express.static(uploadDir));
 
