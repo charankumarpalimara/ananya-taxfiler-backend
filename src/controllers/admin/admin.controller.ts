@@ -36,7 +36,21 @@ export class AdminController {
         ];
       }
 
-      const total = await UserModel.countDocuments(query);
+      const [total, globalTotal, activeCount, corporateCount, pendingFilingCount] =
+        await Promise.all([
+          UserModel.countDocuments(query),
+          UserModel.countDocuments({}),
+          UserModel.countDocuments({ portalStatus: { $in: ['Active', null, ''] } }),
+          UserModel.countDocuments({
+            accountType: { $regex: /corporate|business|partnership/i },
+          }),
+          UserModel.countDocuments({
+            $or: [
+              { portalStatus: 'Filing Pending' },
+              { filingStatus: { $nin: ['Completed', 'Filed', 'FILED'] } },
+            ],
+          }),
+        ]);
       const pageNum = Math.max(1, parseInt(String(page || '1'), 10));
       const limitNum = Math.max(1, parseInt(String(limit || '10'), 10));
       const totalPages = Math.ceil(total / limitNum) || 1;
@@ -63,7 +77,7 @@ export class AdminController {
             email: u.email,
             phone: u.phone || u.mobile || 'N/A',
             clientType: u.accountType || 'Individual',
-            assignedCPA: u.assignedCPA || 'David Miller, CPA',
+            assignedCPA: u.assignedCPA || 'Unassigned',
             taxYear: '2025',
             status: u.portalStatus || 'Active',
             filingStatus: u.filingStatus || 'Documents Uploaded',
@@ -82,9 +96,105 @@ export class AdminController {
         totalPages,
       };
 
-      ApiResponse.paginated(res, enriched, pagination, 'Users retrieved successfully');
+      const stats = {
+        total: globalTotal,
+        active: activeCount,
+        corporate: corporateCount,
+        pendingFiling: pendingFilingCount,
+      };
+
+      res.status(200).json({
+        success: true,
+        message: 'Users retrieved successfully',
+        count: enriched.length,
+        stats,
+        pagination,
+        data: enriched,
+      });
     } catch (error: any) {
       ApiResponse.error(res, error.message || 'Failed to fetch users', 500);
+    }
+  }
+
+  /**
+   * Export matching clients/users as a CSV file
+   */
+  public static async exportUsersCSV(req: Request, res: Response): Promise<void> {
+    try {
+      const { search, status, clientType } = req.query;
+      const query: any = {};
+
+      if (status && status !== 'All') {
+        query.portalStatus = status;
+      }
+
+      if (clientType && clientType !== 'All') {
+        query.accountType = { $regex: String(clientType).trim(), $options: 'i' };
+      }
+
+      if (search) {
+        const q = String(search).trim();
+        query.$or = [
+          { fullName: { $regex: q, $options: 'i' } },
+          { email: { $regex: q, $options: 'i' } },
+          { phone: { $regex: q, $options: 'i' } },
+          { mobile: { $regex: q, $options: 'i' } },
+        ];
+      }
+
+      const users = await UserModel.find(query).sort({ createdAt: -1 }).lean();
+
+      const escapeCsv = (val: any) =>
+        `"${String(val ?? '').replace(/"/g, '""')}"`;
+
+      const headers = [
+        'Client ID',
+        'Client Name',
+        'Company Name',
+        'Email',
+        'Phone',
+        'Client Type',
+        'Assigned CPA',
+        'Tax Year',
+        'Portal Status',
+        'Filing Status',
+        'Documents Count',
+        'Last Updated',
+        'Notes',
+        'Created At',
+      ];
+
+      const rows = await Promise.all(
+        users.map(async (u: any) => {
+          const docCount = await DocumentUploadModel.countDocuments({ userId: u._id });
+          const taxpayer = await TaxpayerProfileModel.findOne({ user: u._id }).lean();
+          return [
+            escapeCsv(u.id || u._id.toString()),
+            escapeCsv(u.fullName || `${u.firstName || ''} ${u.lastName || ''}`.trim() || u.email),
+            escapeCsv(u.companyName || (u.accountType?.includes('Business') ? 'Business Client' : 'Individual Tax Account')),
+            escapeCsv(u.email),
+            escapeCsv(u.phone || u.mobile || ''),
+            escapeCsv(u.accountType || 'Individual'),
+            escapeCsv(u.assignedCPA || 'Unassigned'),
+            escapeCsv('2025'),
+            escapeCsv(u.portalStatus || 'Active'),
+            escapeCsv(u.filingStatus || 'Documents Uploaded'),
+            escapeCsv(docCount),
+            escapeCsv(taxpayer?.updatedAt ? new Date(taxpayer.updatedAt).toISOString().split('T')[0] : ''),
+            escapeCsv(u.notes || ''),
+            escapeCsv(u.createdAt ? new Date(u.createdAt).toISOString() : ''),
+          ].join(',');
+        })
+      );
+
+      const csvContent = [headers.join(','), ...rows].join('\n');
+      const fileName = `ananya_clients_directory_${Date.now()}.csv`;
+
+      res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+      res.setHeader('Content-Disposition', `attachment; filename="${fileName}"`);
+      res.status(200).send(csvContent);
+    } catch (error: any) {
+      ApiResponse.error(res, error.message || 'Failed to export clients CSV', 500);
     }
   }
 
@@ -157,7 +267,10 @@ export class AdminController {
         contact: contact || null,
         identity: identity || null,
         bank: bank || null,
-        documents: documents || [],
+        documents: (documents || []).map((d: any) => ({
+          ...d,
+          id: d._id ? d._id.toString() : d.id,
+        })),
         schedules: schedules || [],
         referrals: referrals || [],
       };

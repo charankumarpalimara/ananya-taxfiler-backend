@@ -982,10 +982,18 @@ export const getMyCalls = asyncHandler(
       .sort({ assignedAt: -1, createdAt: 1 })
       .lean();
 
+    const isVoicemailStatus = (st?: string) => /voice\s*mail/i.test(String(st || ''));
+
     const toCallList = allLeads.filter((l: any) => (l.status || 'Not Called') === 'Not Called');
-    const followUpList = allLeads.filter((l: any) => Boolean(l.followUpDate));
+    const voicemailList = allLeads.filter((l: any) => isVoicemailStatus(l.status));
+    const followUpList = allLeads.filter(
+      (l: any) => Boolean(l.followUpDate) && !isVoicemailStatus(l.status)
+    );
     const unFollowUpList = allLeads.filter(
-      (l: any) => (l.status || 'Not Called') !== 'Not Called' && !l.followUpDate
+      (l: any) =>
+        (l.status || 'Not Called') !== 'Not Called' &&
+        !l.followUpDate &&
+        !isVoicemailStatus(l.status)
     );
 
     // Select tab slice
@@ -994,9 +1002,11 @@ export const getMyCalls = asyncHandler(
         ? toCallList
         : tab === 'follow-ups'
           ? followUpList
-          : tab === 'un-followups'
-            ? unFollowUpList
-            : allLeads;
+          : tab === 'voicemails'
+            ? voicemailList
+            : tab === 'un-followups'
+              ? unFollowUpList
+              : allLeads;
 
     // Compute dynamic timezone counts for the active tab (before applying tz filter)
     const tzCounts: Record<string, number> = {};
@@ -1029,6 +1039,7 @@ export const getMyCalls = asyncHandler(
         totalPages,
         toCallCount: toCallList.length,
         followUpCount: followUpList.length,
+        voicemailCount: voicemailList.length,
         unFollowUpCount: unFollowUpList.length,
         tzCounts,
       },

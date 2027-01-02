@@ -45,6 +45,7 @@ router.get('/dashboard', getAdminDashboard);
 
 // User / Client Management Routes
 router.get('/users', AdminController.getUsers);
+router.get('/users/export', AdminController.exportUsersCSV);
 router.get('/users/:userId/details', AdminController.getUserDetails);
 router.patch('/users/:userId', AdminController.updateUser);
 router.put('/users/:userId', AdminController.updateUser);
