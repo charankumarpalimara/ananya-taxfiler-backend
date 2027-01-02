@@ -10,6 +10,7 @@ import * as documentController from '../controllers/user/document.controller.js'
 import * as scheduleController from '../controllers/user/schedule.controller.js';
 import * as referralController from '../controllers/user/referral.controller.js';
 import * as dashboardController from '../controllers/user/dashboard.controller.js';
+import * as notificationController from '../controllers/user/notification.controller.js';
 
 const uploadDir = path.join(process.cwd(), 'uploads');
 
@@ -35,8 +36,10 @@ const upload = multer({ storage });
 const router = Router();
 
 // Public Routes
+router.post('/auth/send-otp', userController.sendOtp);
 router.post('/auth/register', userController.register);
 router.post('/auth/login', userController.login);
+router.post('/auth/login-otp', userController.loginWithOtp);
 router.post('/consultation/create', userController.consultationcreate);
 
 // Protected Profile Routes
@@ -85,7 +88,12 @@ router.get('/referral/list', authenticateToken as any, referralController.listRe
 // Consolidated Client Dashboard, Tax Filings & Support Routes
 router.get('/dashboard', authenticateToken as any, dashboardController.getUserDashboard as any);
 router.get('/tax-filings', authenticateToken as any, dashboardController.getMyTaxFilings as any);
+// Support Tickets
 router.get('/support/list', authenticateToken as any, dashboardController.listMySupportTickets as any);
 router.post('/support/create', authenticateToken as any, dashboardController.createSupportTicket as any);
+
+// Firebase Cloud Messaging (Push Notifications) Routes
+router.post('/notifications/register-token', authenticateToken as any, notificationController.registerFcmToken as any);
+router.delete('/notifications/unregister-token', authenticateToken as any, notificationController.unregisterFcmToken as any);
 
 export default router;

@@ -1,12 +1,71 @@
 import { Request, Response } from 'express';
 import bcrypt from 'bcryptjs';
+import crypto from 'crypto';
 import jwt from 'jsonwebtoken';
 import { UserModel } from '../../models/user.model.js';
 import { RegistrationModel } from '../../models/registration.model.js';
 import { SubmissionModel } from '../../models/submission.model.js';
 import { ReferralModel } from '../../models/referral.model.js';
+import { OtpModel } from '../../models/otp.model.js';
+import { EmailService } from '../../services/email.service.js';
 import { ApiResponse } from '../../utils/apiResponse.js';
 import { ENVIRONMENT } from '../../config/environment.js';
+
+const OTP_EXPIRY_MS = 10 * 60 * 1000; // 10 minutes
+
+const generateOtpCode = (): string =>
+  String(Math.floor(100000 + Math.random() * 900000));
+
+export const sendOtp = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const { email, purpose, fullName } = req.body;
+    const normalizedEmail = String(email || '').trim().toLowerCase();
+
+    if (!normalizedEmail || !/\S+@\S+\.\S+/.test(normalizedEmail)) {
+      ApiResponse.error(res, 'Please enter a valid email address', 400);
+      return;
+    }
+
+    if (purpose !== 'register' && purpose !== 'login') {
+      ApiResponse.error(res, 'Invalid OTP purpose', 400);
+      return;
+    }
+
+    const existingUser = await UserModel.findOne({ email: normalizedEmail });
+
+    if (purpose === 'register' && existingUser) {
+      ApiResponse.error(res, 'An account with this email already exists. Please log in.', 400);
+      return;
+    }
+
+    if (purpose === 'login' && !existingUser) {
+      ApiResponse.error(res, 'No account found with this email. Please register first.', 404);
+      return;
+    }
+
+    const otp = generateOtpCode();
+    const otpHash = await bcrypt.hash(otp, 10);
+    const expiresAt = new Date(Date.now() + OTP_EXPIRY_MS);
+
+    await OtpModel.deleteMany({ email: normalizedEmail, purpose });
+    await OtpModel.create({ email: normalizedEmail, otpHash, purpose, expiresAt });
+
+    await EmailService.sendOtpEmail(
+      normalizedEmail,
+      otp,
+      purpose,
+      fullName || existingUser?.fullName
+    );
+
+    ApiResponse.success(
+      res,
+      { email: normalizedEmail, purpose, expiresInSeconds: OTP_EXPIRY_MS / 1000 },
+      `Verification code sent to ${normalizedEmail}`
+    );
+  } catch (error: any) {
+    ApiResponse.error(res, error.message || 'Failed to send verification code', 500);
+  }
+};
 
 export const generateReferralCode = (): string => {
   const year = new Date().getFullYear();
@@ -16,20 +75,45 @@ export const generateReferralCode = (): string => {
 
 export const register = async (req: Request, res: Response): Promise<void> => {
   try {
-    const { firstName, lastName, fullName, email, password, mobile, phone, referralBy } = req.body;
+    const { firstName, lastName, fullName, email, password, mobile, phone, referralBy, otp } = req.body;
 
-    if (!email || !password) {
-      ApiResponse.error(res, 'Email and password are required', 400);
+    if (!email) {
+      ApiResponse.error(res, 'Email is required', 400);
       return;
     }
 
-    const existingUser = await UserModel.findOne({ email: email.toLowerCase() });
+    if (!otp || !String(otp).trim()) {
+      ApiResponse.error(res, 'Verification OTP is required', 400);
+      return;
+    }
+
+    const normalizedEmail = String(email).trim().toLowerCase();
+    const existingUser = await UserModel.findOne({ email: normalizedEmail });
     if (existingUser) {
       ApiResponse.error(res, 'User with this email already exists', 400);
       return;
     }
 
-    const hashedPassword = await bcrypt.hash(password, 10);
+    const otpRecord = await OtpModel.findOne({
+      email: normalizedEmail,
+      purpose: 'register',
+    }).sort({ createdAt: -1 });
+
+    if (!otpRecord || otpRecord.expiresAt < new Date()) {
+      ApiResponse.error(res, 'OTP has expired. Please request a new code.', 400);
+      return;
+    }
+
+    const isOtpValid = await bcrypt.compare(String(otp).trim(), otpRecord.otpHash);
+    if (!isOtpValid) {
+      ApiResponse.error(res, 'Invalid verification code. Please try again.', 400);
+      return;
+    }
+
+    await OtpModel.deleteMany({ email: normalizedEmail, purpose: 'register' });
+
+    const rawPassword = password ? String(password) : crypto.randomBytes(24).toString('hex');
+    const hashedPassword = await bcrypt.hash(rawPassword, 10);
     const referralId = generateReferralCode();
     const computedName = fullName || `${firstName || ''} ${lastName || ''}`.trim() || 'Tax Filer User';
 
@@ -155,6 +239,65 @@ export const login = async (req: Request, res: Response): Promise<void> => {
     );
   } catch (error: any) {
     ApiResponse.error(res, error.message || 'Login failed', 500);
+  }
+};
+
+export const loginWithOtp = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const { email, otp } = req.body;
+    const normalizedEmail = String(email || '').trim().toLowerCase();
+
+    if (!normalizedEmail || !otp || !String(otp).trim()) {
+      ApiResponse.error(res, 'Email and verification OTP are required', 400);
+      return;
+    }
+
+    const user = await UserModel.findOne({ email: normalizedEmail });
+    if (!user) {
+      ApiResponse.error(res, 'No account found with this email', 404);
+      return;
+    }
+
+    const otpRecord = await OtpModel.findOne({
+      email: normalizedEmail,
+      purpose: 'login',
+    }).sort({ createdAt: -1 });
+
+    if (!otpRecord || otpRecord.expiresAt < new Date()) {
+      ApiResponse.error(res, 'OTP has expired. Please request a new code.', 400);
+      return;
+    }
+
+    const isOtpValid = await bcrypt.compare(String(otp).trim(), otpRecord.otpHash);
+    if (!isOtpValid) {
+      ApiResponse.error(res, 'Invalid verification code. Please try again.', 400);
+      return;
+    }
+
+    await OtpModel.deleteMany({ email: normalizedEmail, purpose: 'login' });
+
+    user.lastLogin = new Date().toISOString();
+    await user.save();
+
+    const token = jwt.sign(
+      { id: user._id, email: user.email, role: user.role, fullName: user.fullName },
+      ENVIRONMENT.JWT_SECRET,
+      { expiresIn: ENVIRONMENT.JWT_EXPIRES_IN as any }
+    );
+
+    const userObj = user.toObject();
+    delete (userObj as any).password;
+
+    ApiResponse.success(
+      res,
+      {
+        token,
+        user: userObj,
+      },
+      'Login successful'
+    );
+  } catch (error: any) {
+    ApiResponse.error(res, error.message || 'OTP login failed', 500);
   }
 };
 

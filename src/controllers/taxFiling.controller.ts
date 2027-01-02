@@ -1,7 +1,17 @@
 import { Request, Response } from 'express';
 import { TaxFilingModel } from '../models/taxFiling.model.js';
+import { UserModel } from '../models/user.model.js';
+import { FirebaseNotificationService } from '../services/firebase.service.js';
 import { ApiResponse } from '../utils/apiResponse.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
+
+const ALLOWED_FILING_STATUSES = [
+  'PREPARATION_PHASE1',
+  'REVIEW_PENDING',
+  'PREPARATION_PHASE2',
+  'FILING_READY',
+  'FILED',
+] as const;
 
 // @desc    Get all tax preparation & filing records
 // @route   GET /api/admin/tax-filings
@@ -38,8 +48,8 @@ export const createTaxFiling = asyncHandler(async (req: Request, res: Response):
     ...body,
     id: `tf_${Date.now()}`,
     userId: body.userId || `USR-${Date.now()}`,
-    userName: body.userName || 'Client',
-    userEmail: body.userEmail || '',
+    userName: String(body.userName || 'Client').trim(),
+    userEmail: String(body.userEmail || '').toLowerCase().trim(),
     taxYear: Number(body.taxYear || new Date().getFullYear() - 1),
     grossIncome,
     deductions,
@@ -62,6 +72,10 @@ export const updateTaxFiling = asyncHandler(async (req: Request, res: Response):
   const { id } = req.params;
   const updates: any = { ...req.body, updatedAt: new Date().toISOString() };
 
+  if (updates.userEmail !== undefined) {
+    updates.userEmail = String(updates.userEmail).toLowerCase().trim();
+  }
+
   if (updates.grossIncome !== undefined || updates.deductions !== undefined) {
     const existing = await TaxFilingModel.findOne({ id });
     if (existing) {
@@ -77,6 +91,11 @@ export const updateTaxFiling = asyncHandler(async (req: Request, res: Response):
     updates.isRefundEligible = Number(updates.refundAmount) > 0;
   }
 
+  if (updates.status !== undefined && !ALLOWED_FILING_STATUSES.includes(updates.status)) {
+    ApiResponse.error(res, `Invalid status. Allowed: ${ALLOWED_FILING_STATUSES.join(', ')}`, 400);
+    return;
+  }
+
   const updated = await TaxFilingModel.findOneAndUpdate(
     { id },
     { $set: updates },
@@ -86,6 +105,33 @@ export const updateTaxFiling = asyncHandler(async (req: Request, res: Response):
   if (!updated) {
     ApiResponse.error(res, 'Tax filing record not found', 404);
     return;
+  }
+
+  // Keep UserModel.filingStatus synced & send push notification when admin changes filing status
+  if (updates.status) {
+    if (updated.userEmail) {
+      try {
+        await UserModel.updateOne(
+          { email: String(updated.userEmail).toLowerCase().trim() },
+          { $set: { filingStatus: updates.status } }
+        );
+      } catch {
+        // Non-fatal sync
+      }
+    }
+
+    const readableStatus = String(updates.status).replace(/_/g, ' ');
+    FirebaseNotificationService.sendToUser({
+      userId: updated.userId,
+      userEmail: updated.userEmail,
+      title: `Tax Year ${updated.taxYear} Filing Updated`,
+      body: `Your return status is now: ${readableStatus}.`,
+      data: {
+        type: 'tax_filing_status',
+        filingId: String(updated.id),
+        status: String(updates.status),
+      },
+    }).catch(() => {});
   }
 
   ApiResponse.success(res, updated.toJSON(), 'Tax filing record updated successfully');

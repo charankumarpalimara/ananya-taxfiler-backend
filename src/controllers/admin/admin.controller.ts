@@ -10,6 +10,7 @@ import { BankDetailsModel } from '../../models/bankDetails.model.js';
 import { DocumentUploadModel } from '../../models/documentUpload.model.js';
 import { ScheduleModel } from '../../models/schedule.model.js';
 import { ReferralModel } from '../../models/referral.model.js';
+import { FirebaseNotificationService } from '../../services/firebase.service.js';
 import { ApiResponse } from '../../utils/apiResponse.js';
 
 export class AdminController {
@@ -295,6 +296,38 @@ export class AdminController {
         ApiResponse.error(res, 'Document not found', 404);
         return;
       }
+
+      // Send Firebase push notification to the document owner
+      const owner: any = updated.userId;
+      const ownerId = owner?._id ? owner._id.toString() : String(updated.userId || '');
+      const ownerEmail = owner?.email ? String(owner.email).toLowerCase().trim() : '';
+      const docLabel = updated.fileName || updated.documentType || 'Tax Document';
+      const noteText = reviewNotes ? ` Note: ${String(reviewNotes).trim()}` : '';
+
+      const title =
+        status === 'Approved'
+          ? 'Document Approved'
+          : status === 'Rejected'
+            ? 'Document Needs Re-upload'
+            : 'Document Status Updated';
+      const body =
+        status === 'Approved'
+          ? `Your document "${docLabel}" has been approved by our team.${noteText}`
+          : status === 'Rejected'
+            ? `Your document "${docLabel}" was rejected. Please re-upload.${noteText}`
+            : `Your document "${docLabel}" is now marked as ${status}.${noteText}`;
+
+      FirebaseNotificationService.sendToUser({
+        userId: ownerId,
+        userEmail: ownerEmail,
+        title,
+        body,
+        data: {
+          type: 'document_status',
+          documentId: updated._id.toString(),
+          status: String(status),
+        },
+      }).catch(() => {});
 
       ApiResponse.success(res, updated, 'Document status updated successfully');
     } catch (error: any) {

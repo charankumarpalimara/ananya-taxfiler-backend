@@ -83,20 +83,25 @@ export const getUserDashboard = asyncHandler(
       });
     }
 
-    for (const doc of documents.slice(0, 5) as any[]) {
+    for (const doc of documents.slice(0, 10) as any[]) {
       const st = String(doc.status || 'Pending').toLowerCase();
+      const note = doc.reviewNotes || doc.rejectionReason || '';
       notifications.push({
-        id: `doc-${doc._id}`,
+        id: `doc-${doc._id}-${doc.status}`,
         type: st === 'approved' || st === 'verified' ? 'success' : st === 'rejected' ? 'warning' : 'info',
-        title: `Document: ${doc.documentType || doc.fileName || 'Tax File'}`,
+        title: `Document ${doc.status || 'Uploaded'}: ${doc.documentType || doc.fileName || 'Tax File'}`,
         text:
           st === 'approved' || st === 'verified'
-            ? `Your document "${doc.fileName || doc.documentType}" has been verified by your CPA.`
+            ? `Your document "${doc.fileName || doc.documentType}" has been approved by our team.${note ? ` Note: ${note}` : ''}`
             : st === 'rejected'
-              ? `Your document "${doc.fileName || doc.documentType}" needs re-upload. ${doc.rejectionReason || ''}`.trim()
+              ? `Your document "${doc.fileName || doc.documentType}" needs re-upload.${note ? ` Note: ${note}` : ''}`
               : `Your document "${doc.fileName || doc.documentType}" is uploaded and awaiting CPA review.`,
-        time: doc.createdAt ? new Date(doc.createdAt).toLocaleDateString() : 'Recently',
-        unread: st === 'rejected',
+        time: doc.updatedAt
+          ? new Date(doc.updatedAt).toLocaleString()
+          : doc.createdAt
+            ? new Date(doc.createdAt).toLocaleString()
+            : 'Recently',
+        unread: st === 'rejected' || st === 'approved',
       });
     }
 

@@ -39,8 +39,12 @@ export const getCallStats = asyncHandler(async (_req: AuthenticatedRequest, res:
 });
 
 // GET /api/admin/telecrm/sheets
-export const getSheets = asyncHandler(async (_req: AuthenticatedRequest, res: Response): Promise<void> => {
-  const sheets = await CallSheetModel.find({}).sort({ createdAt: -1 }).lean();
+export const getSheets = asyncHandler(async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  const page = Math.max(1, parseInt(String(req.query.page || '1'), 10) || 1);
+  const limit = Math.min(1000, Math.max(1, parseInt(String(req.query.limit || '10'), 10) || 10));
+  const search = String(req.query.search || '').trim();
+
+  const allSheets = await CallSheetModel.find({}).sort({ createdAt: -1 }).lean();
 
   const counts = await CallLeadModel.aggregate([
     {
@@ -68,7 +72,7 @@ export const getSheets = asyncHandler(async (_req: AuthenticatedRequest, res: Re
 
   const countMap = new Map(counts.map((c: any) => [c._id, c]));
 
-  const result = sheets.map((s: any) => {
+  const allResults = allSheets.map((s: any) => {
     const c: any = countMap.get(s.id) || { total: 0, assigned: 0, completed: 0, interested: 0 };
     const { _id, __v, ...rest } = s;
     return {
@@ -81,7 +85,57 @@ export const getSheets = asyncHandler(async (_req: AuthenticatedRequest, res: Re
     };
   });
 
-  ApiResponse.success(res, result, 'Call sheets retrieved successfully');
+  // Global stats across all sheets (not affected by pagination/search)
+  const stats = allResults.reduce(
+    (acc, row) => ({
+      totalSheets: acc.totalSheets + 1,
+      totalLeads: acc.totalLeads + (row.usableLeads || 0),
+      assignedLeads: acc.assignedLeads + (row.assignedCount || 0),
+      remainingPool: acc.remainingPool + (row.remainingPool || 0),
+      calledLeads: acc.calledLeads + (row.completedCount || 0),
+      interestedLeads: acc.interestedLeads + (row.interestedCount || 0),
+    }),
+    {
+      totalSheets: 0,
+      totalLeads: 0,
+      assignedLeads: 0,
+      remainingPool: 0,
+      calledLeads: 0,
+      interestedLeads: 0,
+    }
+  );
+
+  // Filter by search if provided
+  const filtered = search
+    ? allResults.filter((s: any) => {
+        const q = search.toLowerCase();
+        return (
+          String(s.name || '').toLowerCase().includes(q) ||
+          String(s.fileName || '').toLowerCase().includes(q)
+        );
+      })
+    : allResults;
+
+  const total = filtered.length;
+  const totalPages = Math.max(1, Math.ceil(total / limit));
+  const safePage = Math.min(page, totalPages);
+  const start = (safePage - 1) * limit;
+  const paginatedSheets = filtered.slice(start, start + limit);
+
+  ApiResponse.success(
+    res,
+    {
+      stats,
+      sheets: paginatedSheets,
+      pagination: {
+        page: safePage,
+        limit,
+        total,
+        totalPages,
+      },
+    },
+    'Call sheets retrieved successfully'
+  );
 });
 
 // POST /api/admin/telecrm/sheets
