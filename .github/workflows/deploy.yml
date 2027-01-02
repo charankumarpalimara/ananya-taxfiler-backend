@@ -50,7 +50,8 @@ jobs:
 
             cd /var/www/ananya-taxfiler-backend
 
-            git pull --ff-only origin main
+            git fetch origin main
+            git reset --hard origin/main
 
             npm ci
 
